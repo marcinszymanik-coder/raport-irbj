@@ -1179,7 +1179,14 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
             return DOMYSLNE_OPISY_EN[klucz]
         return wartosc
 
+# jeden artykuł w sekcji Portal -> liczba pojedyncza
+    _linki_portal, _ = przygotuj_linki(links_portal)
+    JEDEN_ARTYKUL = sum(1 for e in _linki_portal if e[0] == "link") == 1
+    ODSLONY_PORTAL = "Odsłony artykułu" if (LANG == "pl" and JEDEN_ARTYKUL) else T["odslony"]
+
     def kpi_lab(n):
+        if n == "Odsłony artykułów" and LANG == "pl" and JEDEN_ARTYKUL:
+            return "Odsłony artykułu"
         return KPI_EN.get(n, n) if LANG == "en" else n
 
     class ReportPDF(FPDF):
@@ -1681,7 +1688,7 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
     # ---------- SEKCJE ----------
     render_section(nazwa_portalu_pdf, opis_pdf("desc_portal", desc_portal), [
         (kpi_lab("Zdarzenia na portalu"), zdarzenia),
-        (T["odslony"], odslony),
+        (ODSLONY_PORTAL, odslony),
         (kpi_lab("Zaangażowanie"), zaangazowanie),
         (kpi_lab("Widoczność artykułu w serwisie"), zajawka),
     ], img_portal, uklad_portal == UKLAD[1], links_portal)
