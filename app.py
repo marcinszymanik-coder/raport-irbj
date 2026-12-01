@@ -223,7 +223,7 @@ TXT = {
         "slowniczek": "Glossary", "pytania": "QUESTIONS? CONTACT ME",
         "email": "E-mail", "tel": "Phone", "tel_kom": "Mobile",
         "data": "Report date", "strona": "Page",
-        "odslony": "Impressions", "klikniecia": "Clicks",
+        "odslony": "Impressions", "odslony_g": "Impressions", "klikniecia": "Clicks",
         "discover": "Google Discover", "wyniki": "Google Search results",
         "fb": "Facebook", "li": "LinkedIn",
     },
@@ -987,13 +987,13 @@ if st.session_state.get("osoba") not in ([BRAK_OSOBY] + list(dostepne_osoby.keys
     st.session_state["osoba"] = BRAK_OSOBY
 
 bez_osoby = st.checkbox(
-    "Nie pokazuj osoby kontaktowej w raporcie (bez karty „Masz pytania?” i bez linii „Przygotował(a)” na okładce)",
+    "Nie pokazuj osoby kontaktowej w raporcie (bez karty „Masz pytania?”)",
     key="bez_osoby",
 )
 
 co1, co2 = st.columns([3, 1.5])
 wybrana_osoba = co1.selectbox(
-    "Dla kogo przygotowujesz raport (jej dane trafią na okładkę i do stopki „Masz pytania?”; "
+    "Dla kogo przygotowujesz raport (jej dane trafią do karty „Masz pytania?”; "
     "lista zależy od wybranej wersji raportu):",
     [BRAK_OSOBY] + list(dostepne_osoby.keys()),
     key="osoba",
@@ -1035,7 +1035,10 @@ if len(kpi_wybrane) > 1:
         st.rerun()
 POMOC_TEKST = ("Adresy zaczynające się od https://, http:// lub www. są klikalne i zostają w takiej postaci, "
                "w jakiej je wpiszesz.")
-podsumowanie = st.text_area("Komentarz / podsumowanie do raportu (opcjonalnie):", key="podsumowanie", height=90, help=POMOC_TEKST)
+podsumowanie = st.text_area(
+    "Komentarz / podsumowanie do raportu (opcjonalnie; gdy na okładce nie ma żadnych kafelków z wynikami, "
+    "podsumowanie pojawi się pod sekcją Portal):",
+    key="podsumowanie", height=90, help=POMOC_TEKST)
 
 st.markdown("---")
 st.subheader("Dane, opisy, linki i grafiki dla poszczególnych sekcji")
@@ -1179,7 +1182,7 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
             return DOMYSLNE_OPISY_EN[klucz]
         return wartosc
 
-# jeden artykuł w sekcji Portal -> liczba pojedyncza
+    # jeden artykuł w sekcji Portal -> liczba pojedyncza
     _linki_portal, _ = przygotuj_linki(links_portal)
     JEDEN_ARTYKUL = sum(1 for e in _linki_portal if e[0] == "link") == 1
     ODSLONY_PORTAL = "Odsłony artykułu" if (LANG == "pl" and JEDEN_ARTYKUL) else T["odslony"]
@@ -1586,6 +1589,26 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
             pdf.set_y(pdf.get_y() + 4)
         pdf.set_y(pdf.get_y() + 2)
 
+    def draw_podsumowanie():
+        if not podsumowanie.strip():
+            return
+        lines_p = wrap_rich(podsumowanie.strip(), W - 12, 10)
+        bh = len(lines_p) * 5 + 15
+        ensure_space(bh)
+        y = pdf.get_y()
+        pdf.set_fill_color(*LIGHT)
+        pdf.rect(ML, y, W, bh, 'F')
+        pdf.set_fill_color(*ACCENT)
+        pdf.rect(ML, y, 2.5, bh, 'F')
+        pdf.set_xy(ML + 7, y + 3.5)
+        pdf.set_font(FONT, 'B', 8.5)
+        pdf.set_text_color(*LABEL)
+        pdf.cell(60, 4, T["podsumowanie"])
+        for i, segs in enumerate(lines_p):
+            if segs:
+                draw_rich_line(segs, ML + 7, y + 9 + i * 5, 5, 10, (70, 70, 70))
+        pdf.set_y(y + bh + 4)
+
     # ---------- STRONA TYTUŁOWA ----------
     pdf.add_page()
 
@@ -1632,20 +1655,7 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
     pdf.set_line_width(0.3)
     pdf.line(ML, y, ML + W, y)
 
-    meta_txt = ""
-    if autor.strip():
-        meta_txt = f"{T['przygotowal']}: {autor.strip()}"
-        if stanowisko_pdf.strip():
-            meta_txt += f", {stanowisko_pdf.strip()}"
-
-    if meta_txt:
-        pdf.set_xy(ML, y + 3)
-        pdf.set_font(FONT, '', 9)
-        pdf.set_text_color(*GREY)
-        pdf.cell(W, 5, meta_txt)
-        pdf.set_y(y + 14)
-    else:
-        pdf.set_y(y + 6)
+    pdf.set_y(y + 6)
 
     wartosci = {
         "Odsłony artykułów": odslony, "Zdarzenia na portalu": zdarzenia,
@@ -1665,23 +1675,9 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
         pdf.set_y(pdf.get_y() + 9)
         draw_cards(kpi_cover, dark=True)
 
-    if podsumowanie.strip():
-        lines_p = wrap_rich(podsumowanie.strip(), W - 12, 10)
-        bh = len(lines_p) * 5 + 15
-        ensure_space(bh)
-        y = pdf.get_y()
-        pdf.set_fill_color(*LIGHT)
-        pdf.rect(ML, y, W, bh, 'F')
-        pdf.set_fill_color(*ACCENT)
-        pdf.rect(ML, y, 2.5, bh, 'F')
-        pdf.set_xy(ML + 7, y + 3.5)
-        pdf.set_font(FONT, 'B', 8.5)
-        pdf.set_text_color(*LABEL)
-        pdf.cell(60, 4, T["podsumowanie"])
-        for i, segs in enumerate(lines_p):
-            if segs:
-                draw_rich_line(segs, ML + 7, y + 9 + i * 5, 5, 10, (70, 70, 70))
-        pdf.set_y(y + bh + 4)
+    # podsumowanie na okładce tylko, gdy są kafelki z wynikami
+    if kpi_cover:
+        draw_podsumowanie()
 
     pdf.set_y(pdf.get_y() + 6)
 
@@ -1692,6 +1688,11 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
         (kpi_lab("Zaangażowanie"), zaangazowanie),
         (kpi_lab("Widoczność artykułu w serwisie"), zajawka),
     ], img_portal, uklad_portal == UKLAD[1], links_portal)
+
+    # brak kafelków na okładce -> podsumowanie pod sekcją Portal
+    if not kpi_cover:
+        draw_podsumowanie()
+        pdf.set_y(pdf.get_y() + 4)
 
     render_section(T["discover"], opis_pdf("desc_disc", desc_disc), [
         (T["odslony_g"], g_disc_odslony),
