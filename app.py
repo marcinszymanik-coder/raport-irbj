@@ -1158,7 +1158,7 @@ POMOC_OPIS = ("Możesz użyć HTML: <p>akapit</p>, <h2>nagłówek</h2>, <b>/<str
 podsumowanie = st.text_area(
     "Komentarz / podsumowanie do raportu (opcjonalnie; gdy na okładce nie ma żadnych kafelków z wynikami, "
     "podsumowanie pojawi się pod sekcją Portal):",
-    key="podsumowanie", height=90, help=POMOC_TEKST)
+    key="podsumowanie", height=90, help=POMOC_OPIS)
 
 st.markdown("---")
 st.subheader("Dane, opisy, linki i grafiki dla poszczególnych sekcji")
@@ -1566,10 +1566,14 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
             lines.pop()
         return lines
 
-    def draw_html(raw, size=9.5, color=GREY):
+    def draw_html(raw, size=9.5, color=GREY, x=None, width=None, dry=False):
+        """Rysuje HTML (lub tylko mierzy wysokość, gdy dry=True). Zwraca wysokość w mm."""
+        x0 = ML + 1 if x is None else x
+        total_w = (W - 2) if width is None else width
         parser = _HtmlBlocks()
         parser.feed(przygotuj_html(raw))
         blocks = parser.finish()
+        total = 0.0
         old_margin = pdf.c_margin
         pdf.c_margin = 0
         try:
@@ -1580,24 +1584,29 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
                     bsize = {1: size + 4, 2: size + 3, 3: size + 2}.get(b["level"], size + 1)
                 lh = max(4.8, bsize * 0.52)
                 indent = 0.0
-                text_x = ML + 1
+                text_x = x0
                 if kind == "li":
                     indent = 3 + 4 * (b["depth"] - 1)
-                    text_x = ML + 1 + indent + 5
-                width = (ML + W - 1) - text_x
+                    text_x = x0 + indent + 5
+                w_avail = (x0 + total_w) - text_x
                 fb = (kind == "h")
-                lines = _layout(b["words"], width, bsize, fb)
+                lines = _layout(b["words"], w_avail, bsize, fb)
                 if not lines:
                     continue
                 if kind == "h" and idx > 0:
-                    pdf.set_y(pdf.get_y() + 2.5)
+                    total += 2.5
+                    if not dry:
+                        pdf.set_y(pdf.get_y() + 2.5)
                 for k, line in enumerate(lines):
+                    total += lh
+                    if dry:
+                        continue
                     ensure_space(lh + (lh if kind == "h" and k == 0 else 0))
                     y = pdf.get_y()
                     if kind == "li" and k == 0:
                         pdf.set_font(FONT, '', bsize)
                         pdf.set_text_color(*ACCENT)
-                        pdf.set_xy(ML + 1 + indent, y)
+                        pdf.set_xy(x0 + indent, y)
                         pdf.cell(5, lh, b["marker"])
                     cx = text_x
                     for t, s in line:
@@ -1618,33 +1627,15 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
                         pdf.cell(w, lh, t, link=s[3] or "")
                         cx += w
                     pdf.set_y(y + lh)
-                pdf.set_y(pdf.get_y() + (1.2 if kind == "li" else 2.5))
+                gap = 1.2 if kind == "li" else 2.5
+                total += gap
+                if not dry:
+                    pdf.set_y(pdf.get_y() + gap)
         finally:
             pdf.c_margin = old_margin
-        pdf.set_x(ML)
-
-    def prep_images(files):
-        out = []
-        for f in files or []:
-            try:
-                f.seek(0)
-                im = Image.open(f)
-                if im.mode in ("RGBA", "LA", "P"):
-                    im = im.convert("RGBA")
-                    bg = Image.new("RGB", im.size, (255, 255, 255))
-                    bg.paste(im, mask=im.split()[-1])
-                    im = bg
-                else:
-                    im = im.convert("RGB")
-                if im.width > 1800:
-                    im = im.resize((1800, int(im.height * 1800 / im.width)), Image.LANCZOS)
-                buf = io.BytesIO()
-                im.save(buf, "JPEG", quality=90)
-                buf.seek(0)
-                out.append({"buf": buf, "ratio": im.height / im.width})
-            except Exception:
-                continue
-        return out
+        if not dry:
+            pdf.set_x(ML)
+        return total
 
     def draw_cards(items, dark=False):
         gap, ch = 4, 25
@@ -1895,8 +1886,10 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
     def draw_podsumowanie():
         if not podsumowanie.strip():
             return
-        lines_p = wrap_rich(podsumowanie.strip(), W - 12, 10)
-        bh = len(lines_p) * 5 + 15
+        kolor_txt = (70, 70, 70)
+        tekst_w = W - 14
+        hh = draw_html(podsumowanie, 10, kolor_txt, x=ML + 7, width=tekst_w, dry=True)
+        bh = hh + 13
         ensure_space(bh)
         y = pdf.get_y()
         pdf.set_fill_color(*LIGHT)
@@ -1907,9 +1900,8 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
         pdf.set_font(FONT, 'B', 8.5)
         pdf.set_text_color(*LABEL)
         pdf.cell(60, 4, T["podsumowanie"])
-        for i, segs in enumerate(lines_p):
-            if segs:
-                draw_rich_line(segs, ML + 7, y + 9 + i * 5, 5, 10, (70, 70, 70))
+        pdf.set_y(y + 9)
+        draw_html(podsumowanie, 10, kolor_txt, x=ML + 7, width=tekst_w)
         pdf.set_y(y + bh + 4)
 
     # ---------- STRONA TYTUŁOWA ----------
