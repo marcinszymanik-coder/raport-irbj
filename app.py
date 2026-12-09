@@ -1636,7 +1636,28 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
         if not dry:
             pdf.set_x(ML)
         return total
-
+    def prep_images(files):
+        out = []
+        for f in files or []:
+            try:
+                f.seek(0)
+                im = Image.open(f)
+                if im.mode in ("RGBA", "LA", "P"):
+                    im = im.convert("RGBA")
+                    bg = Image.new("RGB", im.size, (255, 255, 255))
+                    bg.paste(im, mask=im.split()[-1])
+                    im = bg
+                else:
+                    im = im.convert("RGB")
+                if im.width > 1800:
+                    im = im.resize((1800, int(im.height * 1800 / im.width)), Image.LANCZOS)
+                buf = io.BytesIO()
+                im.save(buf, "JPEG", quality=90)
+                buf.seek(0)
+                out.append({"buf": buf, "ratio": im.height / im.width})
+            except Exception:
+                continue
+        return out
     def draw_cards(items, dark=False):
         gap, ch = 4, 25
         for start in range(0, len(items), 4):
