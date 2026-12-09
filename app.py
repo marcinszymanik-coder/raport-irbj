@@ -444,18 +444,17 @@ def przygotuj_linki(raw):
             continue
         widziane.add(url)
         etykieta = s[:m.start()].strip(" |-–:,;")
+        host = host_z_url(url)
+        typ = next((v for k, v in SPOLECZNOSC.items() if host == k or host.endswith("." + k)), None)
         if etykieta:
-            rodzaj = "wlasna"
+            rodzaj = "pin" if typ == "pin" else "wlasna"
+        elif typ:
+            liczniki[typ] += 1
+            etykieta = f"{ETYKIETY_SPOL[typ]} {liczniki[typ]}"
+            rodzaj = "pin" if typ == "pin" else "post"
         else:
-            host = host_z_url(url)
-            typ = next((v for k, v in SPOLECZNOSC.items() if host == k or host.endswith("." + k)), None)
-            if typ:
-                liczniki[typ] += 1
-                etykieta = f"{ETYKIETY_SPOL[typ]} {liczniki[typ]}"
-                rodzaj = "post"
-            else:
-                etykieta = nazwa_z_url(url)
-                rodzaj = "auto"
+            etykieta = nazwa_z_url(url)
+            rodzaj = "auto"
         wynik.append(("link", etykieta, url, rodzaj))
     return wynik, duplikaty
 
@@ -1505,6 +1504,9 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
         pdf.set_y(pdf.get_y() + 1.5)
 
     def render_links(elementy):
+        def grupa(rodzaj):
+            return "pin" if rodzaj == "pin" else ("post" if rodzaj == "post" else "lista")
+
         i = 0
         while i < len(elementy):
             typ, lab, url, rodzaj = elementy[i]
@@ -1518,13 +1520,16 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
                 pdf.set_y(y + 7.5)
                 i += 1
             else:
-                chip = (rodzaj == "post")
+                g = grupa(rodzaj)
                 run = []
                 while (i < len(elementy) and elementy[i][0] == "link"
-                       and (elementy[i][3] == "post") == chip):
+                       and grupa(elementy[i][3]) == g):
                     run.append(elementy[i])
                     i += 1
-                if chip:
+                if g == "pin":
+                    draw_separator("Pinterest")
+                    draw_link_chips(run)
+                elif g == "post":
                     draw_link_chips(run)
                 else:
                     draw_link_list(run)
@@ -1535,7 +1540,19 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
         pdf.set_text_color(150, 150, 150)
         pdf.cell(W - 2, 5, T["kliknij"])
         pdf.set_y(y + 7)
-
+    def draw_separator(tekst):
+        """Linia z podpisem, np. „Pinterest ————————”."""
+        ensure_space(18)
+        y = pdf.get_y() + 2
+        pdf.set_font(FONT, 'B', 9)
+        pdf.set_text_color(*LABEL)
+        w = pdf.get_string_width(tekst) + 4
+        pdf.set_xy(ML + 1, y)
+        pdf.cell(w, 5, tekst)
+        pdf.set_draw_color(*LINE)
+        pdf.set_line_width(0.4)
+        pdf.line(ML + 1 + w, y + 2.5, ML + W - 1, y + 2.5)
+        pdf.set_y(y + 8)
     def place_row(items, col_w, centers, max_h):
         sizes = []
         for it in items:
