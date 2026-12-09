@@ -3,6 +3,7 @@ from streamlit_oauth import OAuth2Component
 from streamlit_cookies_controller import CookieController
 import requests
 from fpdf import FPDF
+from fpdf.fonts import FontFace
 import csv
 import io
 import os
@@ -39,6 +40,8 @@ div[data-testid="stTextArea"] textarea:placeholder-shown {
 
 font_file = "DejaVuSans.ttf"
 font_bold_file = "DejaVuSans-Bold.ttf"
+font_italic_file = "DejaVuSans-Oblique.ttf"
+font_bolditalic_file = "DejaVuSans-BoldOblique.ttf"
 
 # ------------------------------------------------------------
 # OSOBY KONTAKTOWE
@@ -392,7 +395,13 @@ def przygotuj_logo(sciezka):
 # ------------------------------------------------------------
 URL_RE = re.compile(r"https?://[^\s<>\"]+")
 LINK_TEKST_RE = re.compile(r"(?:https?://|www\.)[^\s<>\"]+", re.IGNORECASE)
-SPOLECZNOSC = {"facebook.com": "fb", "fb.com": "fb", "linkedin.com": "li"}
+# serwisy społecznościowe -> kafelki (chipy)
+SPOLECZNOSC = {
+    "facebook.com": "fb", "fb.com": "fb",
+    "linkedin.com": "li",
+    "pinterest.com": "pin", "pin.it": "pin",
+}
+ETYKIETY_SPOL = {"fb": "Post", "li": "Post", "pin": "Pin"}
 DOZWOLONE_HOSTY_TYTULY = ("budujemydom.pl", "budownictwob2b.pl", "instalacjeb2b.pl")
 
 
@@ -420,7 +429,7 @@ def nazwa_z_url(url):
 def przygotuj_linki(raw):
     """Zwraca (lista krotek (typ, etykieta, url, rodzaj), liczba pominiętych duplikatów)."""
     wynik, widziane, duplikaty = [], set(), 0
-    liczniki = {"fb": 0, "li": 0}
+    liczniki = {"fb": 0, "li": 0, "pin": 0}
     for linia in str(raw or "").splitlines():
         s = linia.strip()
         if not s:
@@ -439,10 +448,10 @@ def przygotuj_linki(raw):
             rodzaj = "wlasna"
         else:
             host = host_z_url(url)
-            typ = next((v for k, v in SPOLECZNOSC.items() if host.endswith(k)), None)
+            typ = next((v for k, v in SPOLECZNOSC.items() if host == k or host.endswith("." + k)), None)
             if typ:
                 liczniki[typ] += 1
-                etykieta = f"Post {liczniki[typ]}"
+                etykieta = f"{ETYKIETY_SPOL[typ]} {liczniki[typ]}"
                 rodzaj = "post"
             else:
                 etykieta = nazwa_z_url(url)
@@ -615,6 +624,7 @@ ML = 18
 W = 174
 LIMIT = 265
 TOP2 = 32
+PAGE_H = 297
 
 # ============================================================
 # LOGOWANIE OAUTH (Google Workspace) + ciasteczko na 30 dni
@@ -1035,6 +1045,9 @@ if len(kpi_wybrane) > 1:
         st.rerun()
 POMOC_TEKST = ("Adresy zaczynające się od https://, http:// lub www. są klikalne i zostają w takiej postaci, "
                "w jakiej je wpiszesz.")
+POMOC_OPIS = ("Możesz użyć HTML: <b>pogrubienie</b>, <i>kursywa</i>, <u>podkreślenie</u>, <br> (nowa linia), "
+              "<ul><li>lista</li></ul>, <a href=\"https://...\">link</a>, <font color=\"#cc0000\">kolor</font>. "
+              "Zwykły tekst i gołe adresy URL (https://, www.) nadal działają i są klikalne.")
 podsumowanie = st.text_area(
     "Komentarz / podsumowanie do raportu (opcjonalnie; gdy na okładce nie ma żadnych kafelków z wynikami, "
     "podsumowanie pojawi się pod sekcją Portal):",
@@ -1042,22 +1055,24 @@ podsumowanie = st.text_area(
 
 st.markdown("---")
 st.subheader("Dane, opisy, linki i grafiki dla poszczególnych sekcji")
-st.caption("Sekcje bez danych, linków i grafik nie pojawią się w raporcie. Adresy URL wpisane w opisach są klikalne.")
-POMOC_LINKI = ("Jeden wiersz = jeden element. Adresy z Facebooka i LinkedIna dostają kafelki „Post 1”, „Post 2”… "
+st.caption("Sekcje bez danych, linków i grafik nie pojawią się w raporcie. Adresy URL wpisane w opisach są klikalne, "
+           "a opisy można formatować w HTML (najedź na ikonę pomocy przy polu opisu).")
+POMOC_LINKI = ("Jeden wiersz = jeden element. Adresy z Facebooka, LinkedIna i Pinteresta dostają kafelki "
+               "„Post 1”, „Post 2”… (Pinterest: „Pin 1”, „Pin 2”…). "
                "Pozostałe adresy trafiają na listę: dla budujemydom.pl, budownictwob2b.pl i instalacjeb2b.pl tytuły "
                "artykułów są pobierane automatycznie przy generowaniu raportu. Własną nazwę nadasz formatem "
                "„Nazwa | https://adres”. Wiersz bez adresu staje się podtytułem. Duplikaty są pomijane.")
 
 # --- SEKCJA 1 ---
 st.markdown(f"#### 1. {NAZWA_PORTALU}")
-desc_portal = st.text_area("Opis sekcji (Portal):", key="desc_portal", height=70, placeholder=" ", help=POMOC_TEKST)
+desc_portal = st.text_area("Opis sekcji (Portal):", key="desc_portal", height=70, placeholder=" ", help=POMOC_OPIS)
 col1a, col1b = st.columns(2)
 zdarzenia = col1a.text_input("Liczba zdarzeń na portalu:", key="zdarzenia", placeholder=" ")
 odslony = col1b.text_input("Odsłony (Portal):", key="odslony", placeholder=" ")
 col1c, col1d = st.columns(2)
 zaangazowanie = col1c.text_input("Zaangażowanie:", key="zaangazowanie", placeholder=" ")
 zajawka = col1d.text_input("Widoczność artykułu w serwisie:", key="zajawka", placeholder=" ")
-links_portal = st.text_area("Linki do materiałów (opcjonalnie):", key="links_portal", height=100, help=POMOC_LINKI)
+links_portal = st.text_area("Linki do materiałów (opcjonalnie; także Pinterest):", key="links_portal", height=100, help=POMOC_LINKI)
 info_o_linkach(links_portal)
 img_portal = st.file_uploader(f"Dodaj grafiki ({NAZWA_PORTALU})", type=["png", "jpg", "jpeg"], accept_multiple_files=True, key="p1")
 uklad_portal = st.radio("Układ grafik:", UKLAD, horizontal=True, key="u1")
@@ -1065,7 +1080,7 @@ st.markdown("---")
 
 # --- SEKCJA 2 ---
 st.markdown("#### 2. Google Discover")
-desc_disc = st.text_area("Opis sekcji (Discover):", key="desc_disc", height=70, placeholder=" ", help=POMOC_TEKST)
+desc_disc = st.text_area("Opis sekcji (Discover):", key="desc_disc", height=70, placeholder=" ", help=POMOC_OPIS)
 col2a, col2b = st.columns(2)
 g_disc_odslony = col2a.text_input("Google Discover - odsłony:", key="g_disc_odslony", placeholder=" ")
 g_disc_klik = col2b.text_input("Google Discover - kliknięcia:", key="g_disc_klik", placeholder=" ")
@@ -1077,7 +1092,7 @@ st.markdown("---")
 
 # --- SEKCJA 3 ---
 st.markdown("#### 3. Wyniki wyszukiwania w wyszukiwarce Google")
-desc_wyniki = st.text_area("Opis sekcji (Wyszukiwarka):", key="desc_wyniki", height=70, placeholder=" ", help=POMOC_TEKST)
+desc_wyniki = st.text_area("Opis sekcji (Wyszukiwarka):", key="desc_wyniki", height=70, placeholder=" ", help=POMOC_OPIS)
 col3a, col3b, col3c = st.columns(3)
 g_wyniki_odslony = col3a.text_input("Google wyniki - odsłony:", key="g_wyniki_odslony", placeholder=" ")
 g_wyniki_klik = col3b.text_input("Google wyniki - kliknięcia:", key="g_wyniki_klik", placeholder=" ")
@@ -1090,7 +1105,7 @@ st.markdown("---")
 
 # --- SEKCJA 4: FACEBOOK ---
 st.markdown("#### 4. Facebook")
-desc_fb = st.text_area("Opis sekcji (Facebook):", key="desc_fb", height=70, placeholder=" ", help=POMOC_TEKST)
+desc_fb = st.text_area("Opis sekcji (Facebook):", key="desc_fb", height=70, placeholder=" ", help=POMOC_OPIS)
 fb_zasieg = st.text_input("Zasięgi na FB:", key="fb_zasieg", placeholder=" ")
 links_fb = st.text_area("Linki do postów (opcjonalnie):", key="links_fb", height=120, help=POMOC_LINKI)
 info_o_linkach(links_fb)
@@ -1100,7 +1115,7 @@ st.markdown("---")
 
 # --- SEKCJA 5: LINKEDIN ---
 st.markdown("#### 5. LinkedIn")
-desc_li = st.text_area("Opis sekcji (LinkedIn):", key="desc_li", height=70, placeholder=" ", help=POMOC_TEKST)
+desc_li = st.text_area("Opis sekcji (LinkedIn):", key="desc_li", height=70, placeholder=" ", help=POMOC_OPIS)
 li_zasieg = st.text_input("Wyświetlenia na LinkedIn:", key="li_zasieg", placeholder=" ")
 links_li = st.text_area("Linki do postów (opcjonalnie):", key="links_li", height=80, help=POMOC_LINKI)
 info_o_linkach(links_li)
@@ -1243,6 +1258,10 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
     pdf.set_auto_page_break(False)
     pdf.add_font('DejaVu', '', font_file)
     pdf.add_font('DejaVu', 'B', font_bold_file if os.path.exists(font_bold_file) else font_file)
+    # warianty potrzebne dla HTML (<i>, <b><i>); gdy brak plików, używamy zwykłej czcionki
+    pdf.add_font('DejaVu', 'I', font_italic_file if os.path.exists(font_italic_file) else font_file)
+    pdf.add_font('DejaVu', 'BI', font_bolditalic_file if os.path.exists(font_bolditalic_file)
+                 else (font_bold_file if os.path.exists(font_bold_file) else font_file))
 
     def new_page():
         pdf.add_page()
@@ -1340,6 +1359,53 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
             if segs:
                 draw_rich_line(segs, x, y, lh, size, color)
             pdf.set_y(y + lh)
+
+    # ---------- opisy w HTML ----------
+    def html_na_tekst(h):
+        """HTML -> zwykły tekst (tylko do oszacowania wysokości)."""
+        h = re.sub(r"<br\s*/?>|</p>|</li>|</h\d>", "\n", str(h), flags=re.I)
+        return unescape(re.sub(r"<[^>]+>", "", h))
+
+    def przygotuj_html(raw):
+        raw = str(raw).strip()
+        if not re.search(r"<[a-zA-Z/][^>]*>", raw):
+            # zwykły tekst: zachowaj entery
+            raw = raw.replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br>")
+        # autolink gołych adresów (z pominięciem tych w href="..." i już w <a>)
+        raw = re.sub(
+            r'(?<![">=\'/])((?:https?://|www\.)[^\s<>"]+)',
+            lambda m: '<a href="%s">%s</a>' % (
+                m.group(1) if m.group(1).lower().startswith("http") else "https://" + m.group(1),
+                m.group(1)),
+            raw)
+        return raw
+
+    def draw_html(raw, size=9.5, color=GREY):
+        pdf.set_font(FONT, '', size)
+        pdf.set_text_color(*color)
+        pdf.set_x(ML + 1)
+        pdf.set_auto_page_break(True, margin=PAGE_H - LIMIT)
+        try:
+            pdf.write_html(
+                przygotuj_html(raw),
+                tag_styles={
+                    "a": FontFace(color=LINKCOL, emphasis="UNDERLINE"),
+                    "b": FontFace(emphasis="BOLD"),
+                    "i": FontFace(emphasis="ITALICS"),
+                },
+            )
+        except Exception:
+            # w razie błędnego HTML wyświetl treść jako zwykły tekst
+            pdf.set_x(ML + 1)
+            pdf.set_font(FONT, '', size)
+            pdf.set_text_color(*color)
+            pdf.multi_cell(W - 2, 4.8, html_na_tekst(raw), align='L')
+        finally:
+            pdf.set_auto_page_break(False)
+        pdf.set_font(FONT, '', size)
+        pdf.set_text_color(*color)
+        pdf.ln(size * 0.5)
+        pdf.set_x(ML)
 
     def prep_images(files):
         out = []
@@ -1509,7 +1575,8 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
             with st.spinner(f"Pobieram tytuły artykułów ({title})…"):
                 linki = uzupelnij_tytuly(linki)
 
-        desc_lines = wrap_rich(desc.strip(), W - 2, 9.5) if desc.strip() else []
+        # tylko do oszacowania potrzebnego miejsca (samo rysowanie: draw_html)
+        desc_lines = wrap_rich(html_na_tekst(desc).strip(), W - 2, 9.5) if desc.strip() else []
 
         need = 13
         if desc_lines:
@@ -1534,8 +1601,8 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
         pdf.cell(W - 10, 9, title)
         pdf.set_y(y + 13)
 
-        if desc_lines:
-            draw_rich_lines(desc_lines, ML + 1, 4.8, 9.5, GREY)
+        if desc.strip():
+            draw_html(desc, 9.5, GREY)
             pdf.set_y(pdf.get_y() + 4)
 
         if kpis:
