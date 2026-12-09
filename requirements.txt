@@ -1,5 +1,5 @@
 streamlit>=1.45
-fpdf2
+fpdf2 >= 2.8
 Pillow
 requests
 streamlit-pdf-viewer
