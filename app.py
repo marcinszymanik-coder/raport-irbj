@@ -3,7 +3,6 @@ from streamlit_oauth import OAuth2Component
 from streamlit_cookies_controller import CookieController
 import requests
 from fpdf import FPDF
-from fpdf.fonts import FontFace
 import csv
 import io
 import os
@@ -16,6 +15,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from html import unescape
+from html.parser import HTMLParser
 import PyPDF2
 from PIL import Image, ImageChops
 from streamlit_pdf_viewer import pdf_viewer
@@ -427,7 +427,8 @@ def nazwa_z_url(url):
 
 
 def przygotuj_linki(raw):
-    """Zwraca (lista krotek (typ, etykieta, url, rodzaj), liczba pominiętych duplikatów)."""
+    """Zwraca (lista krotek (typ, etykieta, url, rodzaj), liczba pominiętych duplikatów).
+    rodzaj: 'wlasna' | 'post' (FB/LinkedIn) | 'pin' (Pinterest) | 'auto'."""
     wynik, widziane, duplikaty = [], set(), 0
     liczniki = {"fb": 0, "li": 0, "pin": 0}
     for linia in str(raw or "").splitlines():
@@ -511,6 +512,112 @@ def uzupelnij_tytuly(elementy):
             lab = tytuly[url]
         wynik.append((typ, lab, url, rodzaj))
     return wynik
+
+
+# ------------------------------------------------------------
+# HTML W OPISACH: parser prostego HTML -> bloki (akapity, nagłówki, listy)
+# ------------------------------------------------------------
+def parse_kolor(s):
+    s = (s or "").strip().lower()
+    m = re.fullmatch(r"#?([0-9a-f]{6})", s)
+    if m:
+        h = m.group(1)
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    m = re.fullmatch(r"#([0-9a-f]{3})", s)
+    if m:
+        return tuple(int(c * 2, 16) for c in m.group(1))
+    return {"red": (204, 0, 0), "blue": (0, 90, 200), "green": (0, 140, 60), "black": (0, 0, 0),
+            "grey": (100, 100, 100), "gray": (100, 100, 100), "orange": (255, 140, 0)}.get(s)
+
+
+class _HtmlBlocks(HTMLParser):
+    """Zamienia prosty HTML na listę bloków (akapity, nagłówki, punkty listy) ze stylami tekstu."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.blocks, self.cur = [], None
+        self.b = self.i = self.u = 0
+        self.hrefs, self.colors, self.lists = [], [], []
+
+    def _style(self):
+        return (self.b > 0, self.i > 0, self.u > 0,
+                self.hrefs[-1] if self.hrefs else None,
+                self.colors[-1] if self.colors else None)
+
+    def _ensure(self):
+        if self.cur is None:
+            self.cur = {"kind": "p", "words": []}
+
+    def _close(self):
+        if self.cur and any(t.strip() for t, _s in self.cur["words"]):
+            self.blocks.append(self.cur)
+        self.cur = None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag in ("b", "strong"):
+            self.b += 1
+        elif tag in ("i", "em"):
+            self.i += 1
+        elif tag == "u":
+            self.u += 1
+        elif tag == "a":
+            self.hrefs.append(a.get("href"))
+        elif tag == "font":
+            self.colors.append(parse_kolor(a.get("color")))
+        elif tag == "br":
+            self._ensure()
+            self.cur["words"].append(("\n", None))
+        elif tag in ("p", "div"):
+            self._close()
+            self.cur = {"kind": "p", "words": []}
+        elif re.fullmatch(r"h[1-6]", tag):
+            self._close()
+            self.cur = {"kind": "h", "level": int(tag[1]), "words": []}
+        elif tag in ("ul", "ol"):
+            self._close()
+            self.lists.append([tag, 0])
+        elif tag == "li":
+            self._close()
+            if self.lists:
+                self.lists[-1][1] += 1
+                marker = "•" if self.lists[-1][0] == "ul" else f"{self.lists[-1][1]}."
+            else:
+                marker = "•"
+            self.cur = {"kind": "li", "marker": marker, "depth": max(1, len(self.lists)), "words": []}
+
+    def handle_endtag(self, tag):
+        if tag in ("b", "strong"):
+            self.b = max(0, self.b - 1)
+        elif tag in ("i", "em"):
+            self.i = max(0, self.i - 1)
+        elif tag == "u":
+            self.u = max(0, self.u - 1)
+        elif tag == "a" and self.hrefs:
+            self.hrefs.pop()
+        elif tag == "font" and self.colors:
+            self.colors.pop()
+        elif tag in ("p", "div", "li") or re.fullmatch(r"h[1-6]", tag):
+            self._close()
+        elif tag in ("ul", "ol"):
+            self._close()
+            if self.lists:
+                self.lists.pop()
+
+    def handle_data(self, data):
+        text = re.sub(r"\s+", " ", data)
+        if not text.strip() and (self.cur is None or not self.cur["words"]):
+            return
+        self._ensure()
+        st_ = self._style()
+        for part in re.split(r"( )", text):
+            if part:
+                self.cur["words"].append((part, st_))
+
+    def finish(self):
+        self.close()
+        self._close()
+        return self.blocks
 
 
 # ------------------------------------------------------------
@@ -623,7 +730,6 @@ ML = 18
 W = 174
 LIMIT = 265
 TOP2 = 32
-PAGE_H = 297
 
 # ============================================================
 # LOGOWANIE OAUTH (Google Workspace) + ciasteczko na 30 dni
@@ -1044,8 +1150,10 @@ if len(kpi_wybrane) > 1:
         st.rerun()
 POMOC_TEKST = ("Adresy zaczynające się od https://, http:// lub www. są klikalne i zostają w takiej postaci, "
                "w jakiej je wpiszesz.")
-POMOC_OPIS = ("Możesz użyć HTML: <b>pogrubienie</b>, <i>kursywa</i>, <u>podkreślenie</u>, <br> (nowa linia), "
-              "<ul><li>lista</li></ul>, <a href=\"https://...\">link</a>, <font color=\"#cc0000\">kolor</font>. "
+POMOC_OPIS = ("Możesz użyć HTML: <p>akapit</p>, <h2>nagłówek</h2>, <b>/<strong>pogrubienie</b>, "
+              "<i>/<em>kursywa</i>, <u>podkreślenie</u>, <br> (nowa linia), <ul><li>lista</li></ul>, "
+              "<ol><li>lista numerowana</li></ol>, <a href=\"https://...\">link</a>, "
+              "<font color=\"#cc0000\">kolor</font>. "
               "Zwykły tekst i gołe adresy URL (https://, www.) nadal działają i są klikalne.")
 podsumowanie = st.text_area(
     "Komentarz / podsumowanie do raportu (opcjonalnie; gdy na okładce nie ma żadnych kafelków z wynikami, "
@@ -1056,8 +1164,8 @@ st.markdown("---")
 st.subheader("Dane, opisy, linki i grafiki dla poszczególnych sekcji")
 st.caption("Sekcje bez danych, linków i grafik nie pojawią się w raporcie. Adresy URL wpisane w opisach są klikalne, "
            "a opisy można formatować w HTML (najedź na ikonę pomocy przy polu opisu).")
-POMOC_LINKI = ("Jeden wiersz = jeden element. Adresy z Facebooka, LinkedIna i Pinteresta dostają kafelki "
-               "„Post 1”, „Post 2”… (Pinterest: „Pin 1”, „Pin 2”…). "
+POMOC_LINKI = ("Jeden wiersz = jeden element. Adresy z Facebooka i LinkedIna dostają kafelki „Post 1”, „Post 2”… "
+               "Adresy z Pinteresta trafiają pod osobny nagłówek „Pinterest” (kafelki „Pin 1”, „Pin 2”…). "
                "Pozostałe adresy trafiają na listę: dla budujemydom.pl, budownictwob2b.pl i instalacjeb2b.pl tytuły "
                "artykułów są pobierane automatycznie przy generowaniu raportu. Własną nazwę nadasz formatem "
                "„Nazwa | https://adres”. Wiersz bez adresu staje się podtytułem. Duplikaty są pomijane.")
@@ -1198,7 +1306,7 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
 
     # jeden artykuł w sekcji Portal -> liczba pojedyncza
     _linki_portal, _ = przygotuj_linki(links_portal)
-    JEDEN_ARTYKUL = sum(1 for e in _linki_portal if e[0] == "link") == 1
+    JEDEN_ARTYKUL = sum(1 for e in _linki_portal if e[0] == "link" and e[3] != "pin" and e[3] != "post") == 1
     ODSLONY_PORTAL = "Odsłony artykułu" if (LANG == "pl" and JEDEN_ARTYKUL) else T["odslony"]
 
     def kpi_lab(n):
@@ -1257,7 +1365,7 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
     pdf.set_auto_page_break(False)
     pdf.add_font('DejaVu', '', font_file)
     pdf.add_font('DejaVu', 'B', font_bold_file if os.path.exists(font_bold_file) else font_file)
-    # warianty potrzebne dla HTML (<i>, <b><i>); gdy brak plików, używamy zwykłej czcionki
+    # warianty potrzebne dla HTML (<i>/<em>); gdy brak plików, używamy zwykłej czcionki
     pdf.add_font('DejaVu', 'I', font_italic_file if os.path.exists(font_italic_file) else font_file)
     pdf.add_font('DejaVu', 'BI', font_bolditalic_file if os.path.exists(font_bolditalic_file)
                  else (font_bold_file if os.path.exists(font_bold_file) else font_file))
@@ -1359,7 +1467,7 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
                 draw_rich_line(segs, x, y, lh, size, color)
             pdf.set_y(y + lh)
 
-    # ---------- opisy w HTML ----------
+    # ---------- opisy w HTML (własny renderer) ----------
     def html_na_tekst(h):
         """HTML -> zwykły tekst (tylko do oszacowania wysokości)."""
         h = re.sub(r"<br\s*/?>|</p>|</li>|</h\d>", "\n", str(h), flags=re.I)
@@ -1379,31 +1487,140 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
             raw)
         return raw
 
+    def _fstyle(s, fb=False):
+        return ("B" if (s[0] or fb) else "") + ("I" if s[1] else "")
+
+    def _segw(t, s, size, fb):
+        pdf.set_font(FONT, _fstyle(s, fb), size)
+        return pdf.get_string_width(t)
+
+    def _unitw(u, size, fb):
+        return sum(_segw(t, s, size, fb) for t, s in u)
+
+    def _split_unit(u, width, size, fb):
+        out, cur, cw = [], [], 0.0
+        for t, s in u:
+            while t:
+                k = len(t)
+                while k > 1 and _segw(t[:k], s, size, fb) > width - cw:
+                    k -= 1
+                if cur and _segw(t[:k], s, size, fb) > width - cw:
+                    out.append(cur)
+                    cur, cw = [], 0.0
+                    continue
+                cur.append((t[:k], s))
+                cw += _segw(t[:k], s, size, fb)
+                t = t[k:]
+                if t:
+                    out.append(cur)
+                    cur, cw = [], 0.0
+        if cur:
+            out.append(cur)
+        return out
+
+    def _layout(words, width, size, fb):
+        units, cur = [], []
+        for t, s in words:
+            if t == "\n":
+                if cur:
+                    units.append(cur)
+                    cur = []
+                units.append("BR")
+            elif t == " ":
+                if cur:
+                    units.append(cur)
+                    cur = []
+                units.append(" ")
+            else:
+                cur.append((t, s))
+        if cur:
+            units.append(cur)
+
+        lines, line, lw, space = [], [], 0.0, False
+        for u in units:
+            if u == "BR":
+                lines.append(line)
+                line, lw, space = [], 0.0, False
+                continue
+            if u == " ":
+                space = bool(line)
+                continue
+            pieces = _split_unit(u, width, size, fb) if _unitw(u, size, fb) > width else [u]
+            for n, p in enumerate(pieces):
+                pw = _unitw(p, size, fb)
+                if n > 0:
+                    lines.append(line)
+                    line, lw, space = [], 0.0, False
+                sp = _segw(" ", p[0][1], size, fb) if (space and line) else 0.0
+                if line and lw + sp + pw > width:
+                    lines.append(line)
+                    line, lw, sp = [], 0.0, 0.0
+                if sp:
+                    line.append((" ", p[0][1]))
+                    lw += sp
+                line.extend(p)
+                lw += pw
+                space = False
+        lines.append(line)
+        while lines and not lines[-1]:
+            lines.pop()
+        return lines
+
     def draw_html(raw, size=9.5, color=GREY):
-        pdf.set_font(FONT, '', size)
-        pdf.set_text_color(*color)
-        pdf.set_x(ML + 1)
-        pdf.set_auto_page_break(True, margin=PAGE_H - LIMIT)
+        parser = _HtmlBlocks()
+        parser.feed(przygotuj_html(raw))
+        blocks = parser.finish()
+        old_margin = pdf.c_margin
+        pdf.c_margin = 0
         try:
-            pdf.write_html(
-                przygotuj_html(raw),
-                tag_styles={
-                    "a": FontFace(color=LINKCOL, emphasis="UNDERLINE"),
-                    "b": FontFace(emphasis="BOLD"),
-                    "i": FontFace(emphasis="ITALICS"),
-                },
-            )
-        except Exception:
-            # w razie błędnego HTML wyświetl treść jako zwykły tekst
-            pdf.set_x(ML + 1)
-            pdf.set_font(FONT, '', size)
-            pdf.set_text_color(*color)
-            pdf.multi_cell(W - 2, 4.8, html_na_tekst(raw), align='L')
+            for idx, b in enumerate(blocks):
+                kind = b["kind"]
+                bsize = size
+                if kind == "h":
+                    bsize = {1: size + 4, 2: size + 3, 3: size + 2}.get(b["level"], size + 1)
+                lh = max(4.8, bsize * 0.52)
+                indent = 0.0
+                text_x = ML + 1
+                if kind == "li":
+                    indent = 3 + 4 * (b["depth"] - 1)
+                    text_x = ML + 1 + indent + 5
+                width = (ML + W - 1) - text_x
+                fb = (kind == "h")
+                lines = _layout(b["words"], width, bsize, fb)
+                if not lines:
+                    continue
+                if kind == "h" and idx > 0:
+                    pdf.set_y(pdf.get_y() + 2.5)
+                for k, line in enumerate(lines):
+                    ensure_space(lh + (lh if kind == "h" and k == 0 else 0))
+                    y = pdf.get_y()
+                    if kind == "li" and k == 0:
+                        pdf.set_font(FONT, '', bsize)
+                        pdf.set_text_color(*ACCENT)
+                        pdf.set_xy(ML + 1 + indent, y)
+                        pdf.cell(5, lh, b["marker"])
+                    cx = text_x
+                    for t, s in line:
+                        fs = _fstyle(s, fb)
+                        if s[3] or s[2]:
+                            fs += "U"
+                        pdf.set_font(FONT, fs, bsize)
+                        if s[3]:
+                            pdf.set_text_color(*LINKCOL)
+                        elif s[4]:
+                            pdf.set_text_color(*s[4])
+                        elif kind == "h":
+                            pdf.set_text_color(*MAIN)
+                        else:
+                            pdf.set_text_color(*color)
+                        w = pdf.get_string_width(t)
+                        pdf.set_xy(cx, y)
+                        pdf.cell(w, lh, t, link=s[3] or "")
+                        cx += w
+                    pdf.set_y(y + lh)
+                pdf.set_y(pdf.get_y() + (1.2 if kind == "li" else 2.5))
         finally:
-            pdf.set_auto_page_break(False)
-        pdf.set_font(FONT, '', size)
-        pdf.set_text_color(*color)
-        pdf.ln(size * 0.5)
+            pdf.c_margin = old_margin
         pdf.set_x(ML)
 
     def prep_images(files):
@@ -1503,6 +1720,20 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
             pdf.set_y(y + 6.6)
         pdf.set_y(pdf.get_y() + 1.5)
 
+    def draw_separator(tekst):
+        """Linia z podpisem, np. „Pinterest ————————”."""
+        ensure_space(18)
+        y = pdf.get_y() + 2
+        pdf.set_font(FONT, 'B', 9)
+        pdf.set_text_color(*LABEL)
+        w = pdf.get_string_width(tekst) + 4
+        pdf.set_xy(ML + 1, y)
+        pdf.cell(w, 5, tekst)
+        pdf.set_draw_color(*LINE)
+        pdf.set_line_width(0.4)
+        pdf.line(ML + 1 + w, y + 2.5, ML + W - 1, y + 2.5)
+        pdf.set_y(y + 8)
+
     def render_links(elementy):
         def grupa(rodzaj):
             return "pin" if rodzaj == "pin" else ("post" if rodzaj == "post" else "lista")
@@ -1540,19 +1771,7 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
         pdf.set_text_color(150, 150, 150)
         pdf.cell(W - 2, 5, T["kliknij"])
         pdf.set_y(y + 7)
-    def draw_separator(tekst):
-        """Linia z podpisem, np. „Pinterest ————————”."""
-        ensure_space(18)
-        y = pdf.get_y() + 2
-        pdf.set_font(FONT, 'B', 9)
-        pdf.set_text_color(*LABEL)
-        w = pdf.get_string_width(tekst) + 4
-        pdf.set_xy(ML + 1, y)
-        pdf.cell(w, 5, tekst)
-        pdf.set_draw_color(*LINE)
-        pdf.set_line_width(0.4)
-        pdf.line(ML + 1 + w, y + 2.5, ML + W - 1, y + 2.5)
-        pdf.set_y(y + 8)
+
     def place_row(items, col_w, centers, max_h):
         sizes = []
         for it in items:
