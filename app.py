@@ -242,7 +242,8 @@ KPI_EN = {
     "Kliknięcia z Google Discover": "Google Discover clicks",
     "Odsłony w wyszukiwarce Google": "Google Search impressions",
     "Kliknięcia z wyszukiwarki Google": "Google Search clicks",
-    "Generatywna AI": "Generative AI",
+    "Widoczność w generatywnej AI": "Generative AI visibility",
+    "Kliknięcia w generatywnej AI": "Generative AI clicks",
     "Zasięg na Facebooku": "Facebook reach",
     "Wyświetlenia na LinkedIn": "LinkedIn views",
 }
@@ -308,7 +309,8 @@ KPI_OPTIONS = [
     "Odsłony artykułów", "Zdarzenia na portalu", "Zaangażowanie", "Widoczność artykułu w serwisie",
     "Odsłony w Google Discover", "Kliknięcia z Google Discover",
     "Odsłony w wyszukiwarce Google", "Kliknięcia z wyszukiwarki Google",
-    "Generatywna AI", "Zasięg na Facebooku", "Wyświetlenia na LinkedIn",
+    "Widoczność w generatywnej AI", "Kliknięcia w generatywnej AI",
+    "Zasięg na Facebooku", "Wyświetlenia na LinkedIn",
 ]
 DOMYSLNE_KPI = ["Odsłony artykułów", "Odsłony w wyszukiwarce Google", "Odsłony w Google Discover", "Zaangażowanie"]
 DOMYSLNY_UKLAD = {"u1": UKLAD[0], "u2": UKLAD[0], "u3": UKLAD[0], "u4": UKLAD[1], "u5": UKLAD[0]}
@@ -331,7 +333,8 @@ POLA_CSV = [
     ("g_disc_klik", "Google Discover: kliknięcia"),
     ("g_wyniki_odslony", "Wyszukiwarka Google: odsłony"),
     ("g_wyniki_klik", "Wyszukiwarka Google: kliknięcia"),
-    ("g_ai", "Wyszukiwarka Google: generatywna AI"),
+    ("g_ai", "Wyszukiwarka Google: widoczność w generatywnej AI"),
+    ("g_ai_klik", "Wyszukiwarka Google: kliknięcia w generatywnej AI"),
     ("fb_zasieg", "Facebook: zasięg"),
     ("li_zasieg", "LinkedIn: wyświetlenia"),
     ("podsumowanie", "Podsumowanie / komentarz na okładce"),
@@ -347,7 +350,7 @@ POLA_CSV = [
     ("links_li", "Linki: LinkedIn"),
 ]
 POLA_LICZBOWE = {"zdarzenia", "odslony", "g_disc_odslony", "g_disc_klik", "g_wyniki_odslony",
-                 "g_wyniki_klik", "g_ai", "fb_zasieg", "li_zasieg"}
+                 "g_wyniki_klik", "g_ai", "fb_zasieg", "li_zasieg", "g_ai_klik"}
 KLUCZE_TEKSTOWE = {k for k, _ in POLA_CSV}
 USTAWIENIA_CSV = [
     ("bez_osoby", "Bez osoby kontaktowej w raporcie (TAK / NIE)"),
@@ -884,7 +887,7 @@ st.markdown("### Generator Raportów Zasięgowych")
 keys_to_init = [
     'firma', 'okres', 'zdarzenia', 'odslony', 'zaangazowanie',
     'zajawka', 'g_disc_odslony', 'g_disc_klik',
-    'g_wyniki_odslony', 'g_wyniki_klik', 'g_ai', 'fb_zasieg', 'li_zasieg', 'podsumowanie',
+    'g_wyniki_odslony', 'g_wyniki_klik', 'g_ai', 'g_ai_klik', 'fb_zasieg', 'li_zasieg', 'podsumowanie',
     'links_portal', 'links_disc', 'links_wyniki', 'links_fb', 'links_li'
 ]
 for k in keys_to_init:
@@ -1200,10 +1203,11 @@ st.markdown("---")
 # --- SEKCJA 3 ---
 st.markdown("#### 3. Wyniki wyszukiwania w wyszukiwarce Google")
 desc_wyniki = st.text_area("Opis sekcji (Wyszukiwarka):", key="desc_wyniki", height=70, placeholder=" ", help=POMOC_OPIS)
-col3a, col3b, col3c = st.columns(3)
+col3a, col3b, col3c, col3d = st.columns(4)
 g_wyniki_odslony = col3a.text_input("Google wyniki - odsłony:", key="g_wyniki_odslony", placeholder=" ")
 g_wyniki_klik = col3b.text_input("Google wyniki - kliknięcia:", key="g_wyniki_klik", placeholder=" ")
-g_ai = col3c.text_input("Generatywna AI:", key="g_ai", placeholder=" ")
+g_ai = col3c.text_input("Widoczność w generatywnej AI:", key="g_ai", placeholder=" ")
+g_ai_klik = col3d.text_input("Kliknięcia w generatywnej AI:", key="g_ai_klik", placeholder=" ")
 links_wyniki = st.text_area("Linki (opcjonalnie):", key="links_wyniki", height=80, help=POMOC_LINKI)
 info_o_linkach(links_wyniki)
 img_wyniki = st.file_uploader("Dodaj grafiki (Wyniki Wyszukiwania i AI)", type=["png", "jpg", "jpeg"], accept_multiple_files=True, key="p3")
@@ -1244,7 +1248,7 @@ _pojecie_uzyte = {
     "portal": bool(wybor_motywu in ("AutomatykaB2B", "ElektronikaB2B") and str(odslony).strip()),
     "discover": bool(str(g_disc_odslony).strip() or str(g_disc_klik).strip()),
     "wyniki": bool(str(g_wyniki_odslony).strip() or str(g_wyniki_klik).strip()),
-    "ai": bool(str(g_ai).strip()),
+    "ai": bool(str(g_ai).strip() or str(g_ai_klik).strip()),
 }
 
 if slowniczek_wlaczony:
