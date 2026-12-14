@@ -1983,7 +1983,9 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
         "Odsłony w Google Discover": g_disc_odslony, "Kliknięcia z Google Discover": g_disc_klik,
         "Odsłony w wyszukiwarce Google": g_wyniki_odslony,
         "Kliknięcia z wyszukiwarki Google": g_wyniki_klik,
-        "Generatywna AI": g_ai, "Zasięg na Facebooku": fb_zasieg,
+        "Widoczność w generatywnej AI": g_ai,
+        "Kliknięcia w generatywnej AI": g_ai_klik,
+        "Zasięg na Facebooku": fb_zasieg,
         "Wyświetlenia na LinkedIn": li_zasieg,
     }
     kpi_cover = [(kpi_lab(n), str(wartosci[n]).strip()) for n in kpi_wybrane if str(wartosci.get(n, "")).strip()]
