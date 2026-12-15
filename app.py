@@ -312,6 +312,22 @@ KPI_OPTIONS = [
     "Widoczność w generatywnej AI", "Kliknięcia w generatywnej AI",
     "Zasięg na Facebooku", "Wyświetlenia na LinkedIn",
 ]
+
+# <<< NOWE: sekcje, których kolejność można ustawiać
+SEKCJE_ID = ["portal", "discover", "wyniki", "fb", "li"]
+SEKCJE_NAZWY_STALE = {
+    "discover": "Google Discover",
+    "wyniki": "Wyniki wyszukiwania w wyszukiwarce Google",
+    "fb": "Facebook",
+    "li": "LinkedIn",
+}
+
+
+def nazwa_sekcji(sid, nazwa_portalu):
+    """Nazwa sekcji do widgetu sortowania (nazwa Portalu zależy od wersji raportu)."""
+    return nazwa_portalu if sid == "portal" else SEKCJE_NAZWY_STALE[sid]
+
+
 DOMYSLNE_KPI = ["Odsłony artykułów", "Odsłony w wyszukiwarce Google", "Odsłony w Google Discover", "Zaangażowanie"]
 DOMYSLNY_UKLAD = {"u1": UKLAD[0], "u2": UKLAD[0], "u3": UKLAD[0], "u4": UKLAD[1], "u5": UKLAD[0]}
 DOMYSLNE_OPISY = {
@@ -356,6 +372,7 @@ USTAWIENIA_CSV = [
     ("bez_osoby", "Bez osoby kontaktowej w raporcie (TAK / NIE)"),
     ("osoba", "Osoba kontaktowa (imię i nazwisko z listy dla wybranej wersji raportu)"),
     ("kpi_wybrane", "Kafelki na okładce (rozdziel znakiem |)"),
+    ("kolejnosc_sekcji", "Kolejność sekcji (rozdziel znakiem |): " + " | ".join(SEKCJE_ID)),  # <<< NOWE
     ("motyw", "Wersja raportu: " + " / ".join(MOTYWY.keys())),
     ("logo_wariant", "Logo (tylko budujemydom.pl): Czerwone / Szare"),
     ("jezyk", "Język raportu: " + " / ".join(JEZYKI.keys())),
@@ -642,6 +659,8 @@ def csv_eksport():
     for klucz, opis in USTAWIENIA_CSV:
         if klucz == "kpi_wybrane":
             wartosc = " | ".join(st.session_state.get("kpi_wybrane", []) or [])
+        elif klucz == "kolejnosc_sekcji":  # <<< NOWE
+            wartosc = " | ".join(st.session_state.get("kolejnosc_sekcji", SEKCJE_ID))
         elif klucz == "bez_osoby":
             wartosc = "TAK" if st.session_state.get("bez_osoby") else "NIE"
         elif klucz == "osoba":
@@ -680,6 +699,15 @@ def csv_import(plik):
                 if x not in KPI_OPTIONS:
                     pominiete.append(f"kafelek „{x}”")
             st.session_state["kpi_wybrane"] = poprawne
+            zastosowano += 1
+        elif klucz == "kolejnosc_sekcji":  # <<< NOWE
+            lista = [x.strip() for x in val.split("|") if x.strip()]
+            for x in lista:
+                if x not in SEKCJE_ID:
+                    pominiete.append(f"sekcja „{x}”")
+            lista = list(dict.fromkeys(x for x in lista if x in SEKCJE_ID))
+            lista += [s for s in SEKCJE_ID if s not in lista]
+            st.session_state["kolejnosc_sekcji"] = lista
             zastosowano += 1
         elif klucz == "bez_osoby":
             st.session_state["bez_osoby"] = val.strip().lower() in ("tak", "true", "1", "yes")
@@ -902,6 +930,8 @@ for k, v in DOMYSLNY_UKLAD.items():
         st.session_state[k] = v
 if "kpi_wybrane" not in st.session_state:
     st.session_state["kpi_wybrane"] = list(DOMYSLNE_KPI)
+if "kolejnosc_sekcji" not in st.session_state:  # <<< NOWE
+    st.session_state["kolejnosc_sekcji"] = list(SEKCJE_ID)
 if "motyw" not in st.session_state:
     st.session_state["motyw"] = list(MOTYWY.keys())[0]
 if "jezyk" not in st.session_state:
@@ -1162,6 +1192,30 @@ podsumowanie = st.text_area(
     "Komentarz / podsumowanie do raportu (opcjonalnie; gdy na okładce nie ma żadnych kafelków z wynikami, "
     "podsumowanie pojawi się pod sekcją Portal):",
     key="podsumowanie", height=90, help=POMOC_OPIS)
+
+# <<< NOWE: KOLEJNOŚĆ SEKCJI W RAPORCIE
+st.markdown("---")
+st.subheader("Kolejność sekcji w raporcie")
+st.caption("Przeciągnij, aby zmienić kolejność sekcji w PDF. Sekcje bez danych, linków i grafik i tak zostaną "
+           "pominięte. Formularz poniżej pozostaje w stałej kolejności.")
+
+_etykieta_na_id = {nazwa_sekcji(s, NAZWA_PORTALU): s for s in SEKCJE_ID}
+_id_na_etykiete = {v: k for k, v in _etykieta_na_id.items()}
+
+# zabezpieczenie: stan musi zawierać każdą sekcję dokładnie raz
+_biezaca = list(dict.fromkeys(s for s in st.session_state["kolejnosc_sekcji"] if s in SEKCJE_ID))
+_biezaca += [s for s in SEKCJE_ID if s not in _biezaca]
+
+_etykiety = [_id_na_etykiete[s] for s in _biezaca]
+_posortowane = sort_items(_etykiety, key="sekcje_sort_" + "|".join(_etykiety))
+_nowa = [_etykieta_na_id[e] for e in _posortowane if e in _etykieta_na_id]
+if len(_nowa) != len(SEKCJE_ID):
+    _nowa = _biezaca
+if _nowa != _biezaca:
+    st.session_state["kolejnosc_sekcji"] = _nowa
+    st.rerun()
+st.session_state["kolejnosc_sekcji"] = _biezaca
+kolejnosc_sekcji = _biezaca
 
 st.markdown("---")
 st.subheader("Dane, opisy, linki i grafiki dla poszczególnych sekcji")
@@ -1640,6 +1694,7 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
         if not dry:
             pdf.set_x(ML)
         return total
+
     def prep_images(files):
         out = []
         for f in files or []:
@@ -1662,6 +1717,7 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
             except Exception:
                 continue
         return out
+
     def draw_cards(items, dark=False):
         gap, ch = 4, 25
         for start in range(0, len(items), 4):
@@ -2003,37 +2059,47 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
 
     pdf.set_y(pdf.get_y() + 6)
 
-    # ---------- SEKCJE ----------
-    render_section(nazwa_portalu_pdf, opis_pdf("desc_portal", desc_portal), [
-        (kpi_lab("Zdarzenia na portalu"), zdarzenia),
-        (ODSLONY_PORTAL, odslony),
-        (kpi_lab("Zaangażowanie"), zaangazowanie),
-        (kpi_lab("Widoczność artykułu w serwisie"), zajawka),
-    ], img_portal, uklad_portal == UKLAD[1], links_portal)
+    # ---------- SEKCJE (w kolejności wybranej przez użytkownika) ----------  # <<< NOWE
+    def r_portal():
+        render_section(nazwa_portalu_pdf, opis_pdf("desc_portal", desc_portal), [
+            (kpi_lab("Zdarzenia na portalu"), zdarzenia),
+            (ODSLONY_PORTAL, odslony),
+            (kpi_lab("Zaangażowanie"), zaangazowanie),
+            (kpi_lab("Widoczność artykułu w serwisie"), zajawka),
+        ], img_portal, uklad_portal == UKLAD[1], links_portal)
 
-    # brak kafelków na okładce -> podsumowanie pod sekcją Portal
-    if not kpi_cover:
-        draw_podsumowanie()
-        pdf.set_y(pdf.get_y() + 4)
+    def r_discover():
+        render_section(T["discover"], opis_pdf("desc_disc", desc_disc), [
+            (T["odslony_g"], g_disc_odslony),
+            (T["klikniecia"], g_disc_klik),
+        ], img_disc, uklad_disc == UKLAD[1], links_disc)
 
-    render_section(T["discover"], opis_pdf("desc_disc", desc_disc), [
-        (T["odslony_g"], g_disc_odslony),
-        (T["klikniecia"], g_disc_klik),
-    ], img_disc, uklad_disc == UKLAD[1], links_disc)
+    def r_wyniki():
+        render_section(T["wyniki"], opis_pdf("desc_wyniki", desc_wyniki), [
+            (T["odslony_g"], g_wyniki_odslony),
+            (T["klikniecia"], g_wyniki_klik),
+            (kpi_lab("Generatywna AI"), g_ai),
+        ], img_wyniki, uklad_wyniki == UKLAD[1], links_wyniki)
 
-    render_section(T["wyniki"], opis_pdf("desc_wyniki", desc_wyniki), [
-        (T["odslony_g"], g_wyniki_odslony),
-        (T["klikniecia"], g_wyniki_klik),
-        (kpi_lab("Generatywna AI"), g_ai),
-    ], img_wyniki, uklad_wyniki == UKLAD[1], links_wyniki)
+    def r_fb():
+        render_section(T["fb"], opis_pdf("desc_fb", desc_fb), [
+            (kpi_lab("Zasięg na Facebooku"), fb_zasieg),
+        ], img_fb, uklad_fb == UKLAD[1], links_fb)
 
-    render_section(T["fb"], opis_pdf("desc_fb", desc_fb), [
-        (kpi_lab("Zasięg na Facebooku"), fb_zasieg),
-    ], img_fb, uklad_fb == UKLAD[1], links_fb)
+    def r_li():
+        render_section(T["li"], opis_pdf("desc_li", desc_li), [
+            (kpi_lab("Wyświetlenia na LinkedIn"), li_zasieg),
+        ], img_li, uklad_li == UKLAD[1], links_li)
 
-    render_section(T["li"], opis_pdf("desc_li", desc_li), [
-        (kpi_lab("Wyświetlenia na LinkedIn"), li_zasieg),
-    ], img_li, uklad_li == UKLAD[1], links_li)
+    RENDERERY = {"portal": r_portal, "discover": r_discover, "wyniki": r_wyniki,
+                 "fb": r_fb, "li": r_li}
+
+    for sid in kolejnosc_sekcji:
+        RENDERERY[sid]()
+        # brak kafelków na okładce -> podsumowanie pod sekcją Portal (gdziekolwiek ona stoi)
+        if sid == "portal" and not kpi_cover:
+            draw_podsumowanie()
+            pdf.set_y(pdf.get_y() + 4)
 
     # ---------- SŁOWNICZEK POJĘĆ (z edytowalnych pól) ----------
     if slowniczek_wlaczony:
