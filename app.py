@@ -2078,7 +2078,8 @@ if st.button("Generuj nowoczesny PDF z grafikami", type="primary", use_container
         render_section(T["wyniki"], opis_pdf("desc_wyniki", desc_wyniki), [
             (T["odslony_g"], g_wyniki_odslony),
             (T["klikniecia"], g_wyniki_klik),
-            (kpi_lab("Generatywna AI"), g_ai),
+            (kpi_lab("Widoczność w generatywnej AI"), g_ai),
+            (kpi_lab("Kliknięcia w generatywnej AI"), g_ai_klik),
         ], img_wyniki, uklad_wyniki == UKLAD[1], links_wyniki)
 
     def r_fb():
